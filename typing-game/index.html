@@ -179,7 +179,7 @@ const WORDS = [
   // 한글
   '사과','바나나','고양이','강아지','하늘','바다','별빛','노을','소나무','눈송이',
   '파도','구름','달빛','폭포','나비','꽃잎','무지개','이슬','산들바람','은하수',
-  '행복','미소','추억','설레임','따뜻함','반짝임','포근함','두근두근','아름다움',
+  '행복','미소','추억','설렘','따뜻함','반짝임','포근함','두근두근','아름다움',
   // 영어
   'star','moon','code','pixel','loop','debug','array','class','swift','query',
   'cache','stack','async','parse','token','event','laser','spike','blaze','frost',
@@ -305,7 +305,7 @@ function tryMatch() {
 
       // level up every 100 pts per level
       const threshold = state.level * 100;
-      if (state.score >= threshold * state.level) state.level = Math.min(10, state.level + 1);
+      if (state.score >= threshold) state.level = Math.min(10, state.level + 1);
 
       input.value = '';
       input.classList.remove('wrong');
@@ -344,14 +344,11 @@ function startGame() {
   state.running = true;
   spawnWord();
   state.spawnTimer = setInterval(spawnWord, spawnInterval());
-  state.tickTimer  = setInterval(() => {
-    tick();
-    // refresh spawn interval as level changes
-  }, 16);
+  state.tickTimer  = setInterval(tick, 16);
 
-  // dynamic spawn interval
-  const dynSpawn = setInterval(() => {
-    if (!state.running) { clearInterval(dynSpawn); return; }
+  // dynamic spawn interval — stored so endGame() can clear it
+  state.dynSpawnTimer = setInterval(() => {
+    if (!state.running) { clearInterval(state.dynSpawnTimer); return; }
     clearInterval(state.spawnTimer);
     state.spawnTimer = setInterval(spawnWord, spawnInterval());
   }, 3000);
@@ -361,6 +358,7 @@ function endGame() {
   state.running = false;
   clearInterval(state.spawnTimer);
   clearInterval(state.tickTimer);
+  clearInterval(state.dynSpawnTimer);
   input.disabled = true;
 
   const mins = state.wpmStart ? (Date.now() - state.wpmStart) / 60000 : 0;
