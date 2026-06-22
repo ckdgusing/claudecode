@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>타이핑 게임</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a1a;
+    color: #fff;
+    font-family: 'Courier New', monospace;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 24px;
+    background: rgba(255,255,255,0.05);
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    z-index: 10;
+  }
+
+  .hud-item { text-align: center; }
+  .hud-label { font-size: 10px; color: #888; letter-spacing: 2px; text-transform: uppercase; }
+  .hud-value { font-size: 22px; font-weight: bold; }
+
+  #score-val { color: #7df9aa; }
+  #lives-val { color: #ff6b6b; }
+  #level-val { color: #ffd93d; }
+  #wpm-val   { color: #74b9ff; }
+
+  #arena {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .word {
+    position: absolute;
+    top: -40px;
+    font-size: 18px;
+    font-weight: bold;
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+    transition: color 0.1s;
+    text-shadow: 0 0 8px currentColor;
+    box-shadow: 0 0 8px rgba(0,0,0,0.5);
+    background: rgba(0,0,0,0.6);
+  }
+
+  .word.matched { color: #7df9aa !important; border-color: #7df9aa !important; }
+
+  #input-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 24px;
+    background: rgba(255,255,255,0.05);
+    border-top: 1px solid rgba(255,255,255,0.1);
+  }
+
+  #input-bar span { color: #888; font-size: 18px; }
+
+  #word-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #fff;
+    font-size: 20px;
+    font-family: 'Courier New', monospace;
+    caret-color: #7df9aa;
+  }
+
+  #word-input.wrong { color: #ff6b6b; }
+
+  /* Overlay */
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,10,26,0.92);
+    z-index: 20;
+    gap: 16px;
+  }
+
+  #overlay h1 { font-size: 48px; letter-spacing: 4px; }
+  #overlay .sub { color: #888; font-size: 14px; }
+  #overlay .final-score { font-size: 36px; color: #7df9aa; }
+  #overlay .stats { color: #aaa; font-size: 14px; line-height: 2; text-align: center; }
+
+  #start-btn {
+    margin-top: 12px;
+    padding: 12px 36px;
+    background: transparent;
+    border: 2px solid #7df9aa;
+    color: #7df9aa;
+    font-size: 16px;
+    font-family: 'Courier New', monospace;
+    letter-spacing: 2px;
+    cursor: pointer;
+    border-radius: 4px;
+    text-transform: uppercase;
+    transition: background 0.2s, color 0.2s;
+  }
+  #start-btn:hover { background: #7df9aa; color: #0a0a1a; }
+
+  /* Explosion */
+  .explosion {
+    position: absolute;
+    pointer-events: none;
+    font-size: 22px;
+    font-weight: bold;
+    animation: pop 0.6s ease-out forwards;
+    z-index: 5;
+  }
+  @keyframes pop {
+    0%   { opacity: 1; transform: scale(1) translateY(0); }
+    100% { opacity: 0; transform: scale(1.8) translateY(-30px); }
+  }
+
+  /* Ground flash */
+  @keyframes flash-red {
+    0%,100% { box-shadow: none; }
+    50% { box-shadow: inset 0 0 60px rgba(255,50,50,0.3); }
+  }
+  #arena.hit { animation: flash-red 0.3s; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="hud-item">
+    <div class="hud-label">Score</div>
+    <div class="hud-value" id="score-val">0</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-label">Level</div>
+    <div class="hud-value" id="level-val">1</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-label">Lives</div>
+    <div class="hud-value" id="lives-val">❤️❤️❤️</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-label">WPM</div>
+    <div class="hud-value" id="wpm-val">0</div>
+  </div>
+</div>
+
+<div id="arena"></div>
+
+<div id="input-bar">
+  <span>&gt;</span>
+  <input id="word-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="단어를 입력하세요..." disabled>
+</div>
+
+<div id="overlay">
+  <h1>⌨️ 타자 게임</h1>
+  <div class="sub">단어가 바닥에 닿기 전에 타이핑하세요</div>
+  <div class="sub" style="color:#ffd93d">레벨이 오를수록 빨라집니다</div>
+  <button id="start-btn">시작하기</button>
+</div>
+
+<script>
+const WORDS = [
+  // 한글
+  '사과','바나나','고양이','강아지','하늘','바다','별빛','노을','소나무','눈송이',
+  '파도','구름','달빛','폭포','나비','꽃잎','무지개','이슬','산들바람','은하수',
+  '행복','미소','추억','설레임','따뜻함','반짝임','포근함','두근두근','아름다움',
+  // 영어
+  'star','moon','code','pixel','loop','debug','array','class','swift','query',
+  'cache','stack','async','parse','token','event','laser','spike','blaze','frost',
+  'echo','pulse','drift','craft','spark','bloom','storm','glow','flash','craze'
+];
+
+const COLORS = ['#ff6b6b','#ffd93d','#74b9ff','#a29bfe','#fd79a8','#00cec9','#e17055','#55efc4'];
+
+let state = {};
+
+function initState() {
+  state = {
+    score: 0, lives: 3, level: 1,
+    words: [], spawnTimer: null, tickTimer: null,
+    wpmWords: 0, wpmStart: null,
+    running: false
+  };
+}
+
+function spawnInterval() { return Math.max(600, 2200 - state.level * 180); }
+function fallSpeed()     { return 0.3 + state.level * 0.18; }
+function wordForLevel()  {
+  const pool = state.level <= 2
+    ? WORDS.filter(w => w.length <= 4)
+    : state.level <= 4
+      ? WORDS.filter(w => w.length <= 6)
+      : WORDS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const arena  = document.getElementById('arena');
+const input  = document.getElementById('word-input');
+const overlay= document.getElementById('overlay');
+const startBtn=document.getElementById('start-btn');
+
+function updateHUD() {
+  document.getElementById('score-val').textContent = state.score;
+  document.getElementById('level-val').textContent = state.level;
+  const hearts = '❤️'.repeat(state.lives) + '🖤'.repeat(3 - state.lives);
+  document.getElementById('lives-val').textContent = hearts;
+
+  if (state.wpmStart) {
+    const mins = (Date.now() - state.wpmStart) / 60000;
+    const wpm = mins > 0 ? Math.round(state.wpmWords / mins) : 0;
+    document.getElementById('wpm-val').textContent = wpm;
+  }
+}
+
+function spawnWord() {
+  const text = wordForLevel();
+  const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+  const el = document.createElement('div');
+  el.className = 'word';
+  el.textContent = text;
+  el.style.color = color;
+  el.style.borderColor = color;
+  el.dataset.word = text;
+  el.dataset.y = -40;
+
+  const maxX = arena.clientWidth - 180;
+  el.style.left = Math.max(10, Math.floor(Math.random() * maxX)) + 'px';
+  el.style.top = '-40px';
+
+  arena.appendChild(el);
+  state.words.push(el);
+}
+
+function tick() {
+  const arenaH = arena.clientHeight;
+  const speed  = fallSpeed();
+  const typed  = input.value.trim().toLowerCase();
+
+  for (let i = state.words.length - 1; i >= 0; i--) {
+    const el = state.words[i];
+    const y  = parseFloat(el.dataset.y) + speed;
+    el.dataset.y = y;
+    el.style.top = y + 'px';
+
+    // highlight partial match
+    const word = el.dataset.word.toLowerCase();
+    if (typed && word.startsWith(typed)) {
+      el.classList.add('matched');
+    } else {
+      el.classList.remove('matched');
+    }
+
+    // hit ground
+    if (y > arenaH) {
+      loseLife(el, i);
+    }
+  }
+}
+
+function loseLife(el, idx) {
+  state.words.splice(idx, 1);
+  el.remove();
+  state.lives--;
+  updateHUD();
+  arena.classList.remove('hit');
+  void arena.offsetWidth;
+  arena.classList.add('hit');
+
+  if (state.lives <= 0) endGame();
+}
+
+function tryMatch() {
+  const typed = input.value.trim().toLowerCase();
+  if (!typed) return;
+
+  for (let i = 0; i < state.words.length; i++) {
+    const el   = state.words[i];
+    const word = el.dataset.word.toLowerCase();
+    if (word === typed) {
+      // success
+      explode(el);
+      state.words.splice(i, 1);
+      el.remove();
+
+      const pts = word.length * state.level * 10;
+      state.score += pts;
+      state.wpmWords++;
+      if (!state.wpmStart) state.wpmStart = Date.now();
+
+      // level up every 100 pts per level
+      const threshold = state.level * 100;
+      if (state.score >= threshold * state.level) state.level = Math.min(10, state.level + 1);
+
+      input.value = '';
+      input.classList.remove('wrong');
+      updateHUD();
+      return;
+    }
+  }
+  // wrong — tint red if no word starts with typed
+  const anyMatch = state.words.some(el => el.dataset.word.toLowerCase().startsWith(typed));
+  input.classList.toggle('wrong', !anyMatch);
+}
+
+function explode(el) {
+  const rect = el.getBoundingClientRect();
+  const arenaRect = arena.getBoundingClientRect();
+  const div = document.createElement('div');
+  div.className = 'explosion';
+  div.textContent = '💥 +' + (el.dataset.word.length * state.level * 10);
+  div.style.color = el.style.color;
+  div.style.left  = (rect.left - arenaRect.left) + 'px';
+  div.style.top   = (rect.top  - arenaRect.top)  + 'px';
+  arena.appendChild(div);
+  setTimeout(() => div.remove(), 700);
+}
+
+function startGame() {
+  initState();
+  // clear arena
+  arena.querySelectorAll('.word,.explosion').forEach(e => e.remove());
+  updateHUD();
+  input.value = '';
+  input.disabled = false;
+  input.focus();
+  overlay.style.display = 'none';
+
+  state.running = true;
+  spawnWord();
+  state.spawnTimer = setInterval(spawnWord, spawnInterval());
+  state.tickTimer  = setInterval(() => {
+    tick();
+    // refresh spawn interval as level changes
+  }, 16);
+
+  // dynamic spawn interval
+  const dynSpawn = setInterval(() => {
+    if (!state.running) { clearInterval(dynSpawn); return; }
+    clearInterval(state.spawnTimer);
+    state.spawnTimer = setInterval(spawnWord, spawnInterval());
+  }, 3000);
+}
+
+function endGame() {
+  state.running = false;
+  clearInterval(state.spawnTimer);
+  clearInterval(state.tickTimer);
+  input.disabled = true;
+
+  const mins = state.wpmStart ? (Date.now() - state.wpmStart) / 60000 : 0;
+  const wpm  = mins > 0 ? Math.round(state.wpmWords / mins) : 0;
+
+  overlay.innerHTML = `
+    <h1 style="color:#ff6b6b">GAME OVER</h1>
+    <div class="final-score">${state.score} 점</div>
+    <div class="stats">
+      레벨 도달: ${state.level}<br>
+      처치한 단어: ${state.wpmWords}개<br>
+      평균 WPM: ${wpm}
+    </div>
+    <button id="start-btn" onclick="startGame()">다시하기</button>
+  `;
+  overlay.style.display = 'flex';
+}
+
+startBtn.addEventListener('click', startGame);
+
+input.addEventListener('input', tryMatch);
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { tryMatch(); }
+});
+</script>
+</body>
+</html>
